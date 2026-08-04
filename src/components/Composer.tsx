@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { useBrandStore } from '../store/useBrandStore'
+import { X } from 'lucide-react'
+import { useActiveLibrary, useBrandStore } from '../store/useBrandStore'
 import type { Shape } from '../types'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Slider } from '@/components/ui/slider'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 const GRID = 24
 const CANVAS_PX = 320
@@ -51,6 +59,57 @@ function translateShape(shape: Shape, dx: number, dy: number): Shape {
   return { ...shape, cx: shape.cx + dx, cy: shape.cy + dy }
 }
 
+type HandleId = 'line-1' | 'line-2' | 'rect-tl' | 'rect-tr' | 'rect-bl' | 'rect-br' | 'circle-r'
+
+function getHandles(shape: Shape): { id: HandleId; x: number; y: number }[] {
+  if (shape.kind === 'line')
+    return [
+      { id: 'line-1', x: shape.x1, y: shape.y1 },
+      { id: 'line-2', x: shape.x2, y: shape.y2 },
+    ]
+  if (shape.kind === 'rect')
+    return [
+      { id: 'rect-tl', x: shape.x, y: shape.y },
+      { id: 'rect-tr', x: shape.x + shape.w, y: shape.y },
+      { id: 'rect-bl', x: shape.x, y: shape.y + shape.h },
+      { id: 'rect-br', x: shape.x + shape.w, y: shape.y + shape.h },
+    ]
+  return [{ id: 'circle-r', x: shape.cx + shape.r, y: shape.cy }]
+}
+
+/** Reshapes a shape by dragging one of its handles to a new grid point. */
+function resizeShape(shape: Shape, handleId: HandleId, p: { x: number; y: number }): Shape {
+  if (shape.kind === 'line') {
+    if (handleId === 'line-1') return { ...shape, x1: p.x, y1: p.y }
+    return { ...shape, x2: p.x, y2: p.y }
+  }
+  if (shape.kind === 'rect') {
+    let ox: number
+    let oy: number
+    if (handleId === 'rect-tl') {
+      ox = shape.x + shape.w
+      oy = shape.y + shape.h
+    } else if (handleId === 'rect-tr') {
+      ox = shape.x
+      oy = shape.y + shape.h
+    } else if (handleId === 'rect-bl') {
+      ox = shape.x + shape.w
+      oy = shape.y
+    } else {
+      ox = shape.x
+      oy = shape.y
+    }
+    return {
+      ...shape,
+      x: Math.min(ox, p.x),
+      y: Math.min(oy, p.y),
+      w: Math.abs(ox - p.x),
+      h: Math.abs(oy - p.y),
+    }
+  }
+  return { ...shape, r: Math.max(1, Math.round(Math.hypot(p.x - shape.cx, p.y - shape.cy))) }
+}
+
 interface ShapeElStyle {
   fill: string
   stroke: string
@@ -73,7 +132,10 @@ function ShapeEl({ shape, ...rest }: { shape: Shape } & ShapeElStyle) {
 }
 
 export function Composer() {
-  const { addCustomIcon, customIcons, removeCustomIcon } = useBrandStore()
+  const library = useActiveLibrary()
+  const addCustomIcon = useBrandStore((s) => s.addCustomIcon)
+  const removeCustomIcon = useBrandStore((s) => s.removeCustomIcon)
+  const toggleIcon = useBrandStore((s) => s.toggleIcon)
   const [tool, setTool] = useState<Tool>('line')
   const [shapes, setShapes] = useState<Shape[]>([])
   const [draft, setDraft] = useState<Shape | null>(null)
@@ -83,6 +145,8 @@ export function Composer() {
   const startRef = useRef<{ x: number; y: number } | null>(null)
   const moveStartRef = useRef<{ x: number; y: number } | null>(null)
   const moveOriginRef = useRef<Shape | null>(null)
+  const handleDragRef = useRef<HandleId | null>(null)
+  const handleOriginRef = useRef<Shape | null>(null)
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -91,6 +155,9 @@ export function Composer() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+
+  if (!library) return null
+  const { customIcons, selected } = library
 
   function handlePointerDown(e: ReactPointerEvent<SVGSVGElement>) {
     const p = toGridPoint(e)
@@ -106,6 +173,11 @@ export function Composer() {
 
   function handlePointerMove(e: ReactPointerEvent<SVGSVGElement>) {
     const p = toGridPoint(e)
+    if (selectedIndex !== null && handleDragRef.current && handleOriginRef.current) {
+      const resized = resizeShape(handleOriginRef.current, handleDragRef.current, p)
+      setShapes((s) => s.map((sh, i) => (i === selectedIndex ? resized : sh)))
+      return
+    }
     if (selectedIndex !== null && moveStartRef.current && moveOriginRef.current) {
       const dx = p.x - moveStartRef.current.x
       const dy = p.y - moveStartRef.current.y
@@ -118,6 +190,11 @@ export function Composer() {
   }
 
   function handlePointerUp() {
+    if (handleDragRef.current) {
+      handleDragRef.current = null
+      handleOriginRef.current = null
+      return
+    }
     if (selectedIndex !== null) {
       moveStartRef.current = null
       moveOriginRef.current = null
@@ -128,10 +205,24 @@ export function Composer() {
     startRef.current = null
   }
 
+  function handleHandlePointerDown(e: ReactPointerEvent<SVGCircleElement>, handleId: HandleId) {
+    if (selectedIndex === null) return
+    e.stopPropagation()
+    handleDragRef.current = handleId
+    handleOriginRef.current = shapes[selectedIndex]
+  }
+
   function selectTool(next: Tool) {
     setTool(next)
     setSelectedIndex(null)
   }
+
+  function updateSelectedRadius(rx: number) {
+    if (selectedIndex === null) return
+    setShapes((s) => s.map((sh, i) => (i === selectedIndex && sh.kind === 'rect' ? { ...sh, rx } : sh)))
+  }
+
+  const selectedShape = selectedIndex !== null ? shapes[selectedIndex] : null
 
   function handleSave() {
     if (!name.trim() || shapes.length === 0) return
@@ -146,51 +237,53 @@ export function Composer() {
     : { strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-gray-900">Custom icon composer</h2>
-        <span className="text-xs text-gray-400">draws on the same 24×24 grid as the library</span>
-      </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Custom icon composer</CardTitle>
+        <CardAction>
+          <span className="text-xs text-muted-foreground">draws icons on a shared 24×24 grid</span>
+        </CardAction>
+      </CardHeader>
 
-      <div className="flex flex-wrap items-start gap-6">
+      <CardContent className="flex flex-wrap items-start gap-6">
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {tools.map((t) => (
-              <button
-                key={t.value}
-                onClick={() => selectTool(t.value)}
-                className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  tool === t.value && selectedIndex === null
-                    ? 'border-gray-900 bg-gray-900 text-white'
-                    : 'border-gray-200 text-gray-600 hover:border-gray-400'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-            <button
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ToggleGroup
+              variant="outline"
+              value={(selectedIndex === null ? [tool] : []) as Tool[]}
+              onValueChange={(value) => {
+                if (value[0]) selectTool(value[0])
+              }}
+            >
+              {tools.map((t) => (
+                <ToggleGroupItem key={t.value} value={t.value}>
+                  {t.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Button
+              variant="outline"
               onClick={() => {
                 setShapes([])
                 setSelectedIndex(null)
               }}
               disabled={shapes.length === 0}
-              className="rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-40"
             >
               Clear
-            </button>
-            <label className="ml-2 flex items-center gap-1.5 text-xs text-gray-600">
-              <input
-                type="checkbox"
+            </Button>
+            <Label className="ml-2 font-normal text-muted-foreground">
+              <Checkbox
                 checked={!sharpCorners}
-                onChange={(e) => setSharpCorners(!e.target.checked)}
+                onCheckedChange={(checked) => setSharpCorners(!checked)}
               />
               Rounded edges
-            </label>
+            </Label>
           </div>
 
           {selectedIndex !== null && (
-            <p className="text-xs text-indigo-600">
-              Shape selected — drag to move, double-click again or press Esc to deselect.
+            <p className="text-xs text-primary">
+              Shape selected — drag the body to move it, drag a handle to reshape it. Double-click
+              again or press Esc to deselect.
             </p>
           )}
 
@@ -198,7 +291,7 @@ export function Composer() {
             width={CANVAS_PX}
             height={CANVAS_PX}
             viewBox={`0 0 ${GRID} ${GRID}`}
-            className="touch-none rounded-md border border-gray-200 bg-white"
+            className="touch-none rounded-md border border-border bg-background"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -238,53 +331,91 @@ export function Composer() {
                 pointerEvents="none"
               />
             )}
+            {selectedShape &&
+              getHandles(selectedShape).map((h) => (
+                <circle
+                  key={h.id}
+                  cx={h.x}
+                  cy={h.y}
+                  r={0.6}
+                  fill="#ffffff"
+                  stroke="#4f46e5"
+                  strokeWidth={0.3}
+                  style={{ cursor: 'pointer' }}
+                  onPointerDown={(e) => handleHandlePointerDown(e, h.id)}
+                />
+              ))}
           </svg>
         </div>
 
         <div className="flex min-w-[200px] flex-1 flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-gray-600">Icon name</span>
+          {selectedShape && selectedShape.kind === 'rect' && (
+            <div className="flex flex-col gap-1.5 text-sm">
+              <Label>Corner radius: {selectedShape.rx}px</Label>
+              <Slider
+                min={0}
+                max={Math.floor(Math.min(selectedShape.w, selectedShape.h) / 2)}
+                step={1}
+                value={[selectedShape.rx]}
+                onValueChange={(value) => updateSelectedRadius(value[0])}
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5 text-sm">
+            <Label htmlFor="icon-name">Icon name</Label>
             <div className="flex gap-2">
-              <input
+              <Input
+                id="icon-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. brand-mark"
-                className="flex-1 rounded-md border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-gray-400"
+                className="flex-1"
               />
-              <button
-                onClick={handleSave}
-                disabled={!name.trim() || shapes.length === 0}
-                className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-40"
-              >
+              <Button onClick={handleSave} disabled={!name.trim() || shapes.length === 0}>
                 Save to kit
-              </button>
+              </Button>
             </div>
-          </label>
+          </div>
 
           {customIcons.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-gray-500">Saved custom icons</span>
+              <span className="text-xs text-muted-foreground">Saved custom icons</span>
               <ul className="flex flex-col gap-1">
-                {customIcons.map((c) => (
-                  <li
-                    key={c.id}
-                    className="flex items-center justify-between rounded-md border border-gray-100 px-2 py-1 text-xs text-gray-600"
-                  >
-                    {c.name}
-                    <button
-                      onClick={() => removeCustomIcon(c.id)}
-                      className="text-gray-400 hover:text-red-600"
+                {customIcons.map((c) => {
+                  const inKit = selected.includes(c.id)
+                  return (
+                    <li
+                      key={c.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground"
                     >
-                      ✕
-                    </button>
-                  </li>
-                ))}
+                      <span className="truncate">{c.name}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          variant={inKit ? 'default' : 'outline'}
+                          size="xs"
+                          onClick={() => toggleIcon(c.id)}
+                        >
+                          {inKit ? 'In kit' : 'Add to kit'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => removeCustomIcon(c.id)}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <X />
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   )
 }

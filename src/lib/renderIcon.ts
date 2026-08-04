@@ -1,24 +1,6 @@
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-import type { BrandStyle, CustomIcon, IconRef, Shape } from '../types'
-import { getIcon, type IconName } from './iconRegistry'
+import type { BrandStyle, CustomIcon, Shape } from '../types'
 
-const GLYPH_SPACE = 24 // both lucide icons and the custom composer share this grid
-
-function extractInnerMarkup(svgString: string): string {
-  const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml')
-  const svg = doc.documentElement
-  return Array.from(svg.childNodes)
-    .map((node) => (node as Element).outerHTML ?? '')
-    .join('')
-    .replace(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')
-}
-
-function lucideGlyphMarkup(name: IconName): string {
-  const Icon = getIcon(name)
-  const rawSvg = renderToStaticMarkup(createElement(Icon))
-  return extractInnerMarkup(rawSvg)
-}
+const GLYPH_SPACE = 24 // custom icons are authored on a 24x24 grid
 
 function shapeMarkup(shape: Shape): string {
   switch (shape.kind) {
@@ -29,16 +11,6 @@ function shapeMarkup(shape: Shape): string {
     case 'circle':
       return `<circle cx="${shape.cx}" cy="${shape.cy}" r="${shape.r}"/>`
   }
-}
-
-function customGlyphMarkup(shapes: Shape[]): string {
-  return shapes.map(shapeMarkup).join('')
-}
-
-export function glyphMarkupForRef(ref: IconRef, customIcons: CustomIcon[]): string {
-  if (ref.source === 'library') return lucideGlyphMarkup(ref.name as IconName)
-  const custom = customIcons.find((c) => c.id === ref.id)
-  return custom ? customGlyphMarkup(custom.shapes) : ''
 }
 
 function backgroundMarkup(style: BrandStyle): string {
@@ -61,8 +33,9 @@ interface EdgeStyle {
 const ROUNDED_EDGES: EdgeStyle = { linecap: 'round', linejoin: 'round' }
 const SHARP_EDGES: EdgeStyle = { linecap: 'butt', linejoin: 'miter' }
 
-/** Wraps raw 24x24-space glyph markup with the shared brand box: background, padding, stroke. */
-function wrapGlyph(glyphMarkup: string, style: BrandStyle, edge: EdgeStyle = ROUNDED_EDGES): string {
+/** Renders a custom icon through the brand style engine, producing a self-contained SVG string. */
+export function buildIconSVG(icon: CustomIcon, style: BrandStyle): string {
+  const edge = icon.sharpCorners ? SHARP_EDGES : ROUNDED_EDGES
   const contentSize = style.boxSize - style.padding * 2
   const scale = contentSize / GLYPH_SPACE
 
@@ -70,18 +43,8 @@ function wrapGlyph(glyphMarkup: string, style: BrandStyle, edge: EdgeStyle = ROU
     `<svg xmlns="http://www.w3.org/2000/svg" width="${style.boxSize}" height="${style.boxSize}" viewBox="0 0 ${style.boxSize} ${style.boxSize}">`,
     backgroundMarkup(style),
     `<g transform="translate(${style.padding}, ${style.padding}) scale(${scale})" fill="none" stroke="${style.color}" stroke-width="${style.strokeWidth}" stroke-linecap="${edge.linecap}" stroke-linejoin="${edge.linejoin}">`,
-    glyphMarkup,
+    icon.shapes.map(shapeMarkup).join(''),
     `</g>`,
     `</svg>`,
   ].join('')
-}
-
-/** Renders any icon (library or custom) through the brand style engine, producing a self-contained SVG string. */
-export function buildIconSVG(ref: IconRef, style: BrandStyle, customIcons: CustomIcon[] = []): string {
-  const glyphMarkup = glyphMarkupForRef(ref, customIcons)
-  if (ref.source === 'custom') {
-    const custom = customIcons.find((c) => c.id === ref.id)
-    if (custom?.sharpCorners) return wrapGlyph(glyphMarkup, style, SHARP_EDGES)
-  }
-  return wrapGlyph(glyphMarkup, style)
 }

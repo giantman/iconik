@@ -1,18 +1,13 @@
 import { useMemo } from 'react'
-import type { BrandStyle, IconRef } from '../types'
+import type { BrandStyle, CustomIcon } from '../types'
 import { buildIconSVG } from '../lib/renderIcon'
-import { useBrandStore } from '../store/useBrandStore'
 
 interface Props {
-  iconRef: IconRef
+  icon: CustomIcon
   style: BrandStyle
 }
 
-export function StyledIcon({ iconRef, style }: Props) {
-  const customIcons = useBrandStore((s) => s.customIcons)
-  const svg = useMemo(
-    () => buildIconSVG(iconRef, style, customIcons),
-    [iconRef, style, customIcons],
-  )
+export function StyledIcon({ icon, style }: Props) {
+  const svg = useMemo(() => buildIconSVG(icon, style), [icon, style])
   return <div className="inline-block" dangerouslySetInnerHTML={{ __html: svg }} />
 }

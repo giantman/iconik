@@ -1,5 +1,15 @@
-import { useBrandStore } from '../store/useBrandStore'
+import { useState } from 'react'
+import { X } from 'lucide-react'
+import { useActiveLibrary, useBrandStore } from '../store/useBrandStore'
 import type { BackgroundShape } from '../types'
+import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Slider } from '@/components/ui/slider'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 const boxSizes = [16, 24, 32, 48, 64]
 const backgrounds: { value: BackgroundShape; label: string }[] = [
@@ -9,133 +19,164 @@ const backgrounds: { value: BackgroundShape; label: string }[] = [
 ]
 
 export function StyleControls() {
-  const { style, setStyle, resetStyle } = useBrandStore()
+  const library = useActiveLibrary()
+  const setStyle = useBrandStore((s) => s.setStyle)
+  const resetStyle = useBrandStore((s) => s.resetStyle)
+  const [open, setOpen] = useState(true)
+
+  if (!library) return null
+
+  const { style } = library
+
+  if (!open) {
+    return (
+      <Card className="h-full w-full">
+        <CardHeader>
+          <CardTitle>Brand style</CardTitle>
+          <CardAction>
+            <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+              Show
+            </Button>
+          </CardAction>
+        </CardHeader>
+      </Card>
+    )
+  }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-gray-900">Brand style</h2>
-        <button
-          onClick={resetStyle}
-          className="text-xs text-gray-500 hover:text-gray-800"
-        >
-          Reset
-        </button>
-      </div>
+    <Card className="h-full w-full">
+      <CardHeader>
+        <CardTitle>Brand style</CardTitle>
+        <CardAction className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={resetStyle}>
+            Reset
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setOpen(false)}
+            aria-label="Dismiss brand style panel"
+          >
+            <X />
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      <label className="flex flex-col gap-1.5 text-sm">
-        <span className="text-gray-600">Grid size</span>
-        <div className="flex gap-1.5">
-          {boxSizes.map((size) => (
-            <button
-              key={size}
-              onClick={() => setStyle({ boxSize: size })}
-              className={`flex-1 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
-                style.boxSize === size
-                  ? 'border-gray-900 bg-gray-900 text-white'
-                  : 'border-gray-200 text-gray-600 hover:border-gray-400'
-              }`}
-            >
-              {size}
-            </button>
-          ))}
+      <CardContent className="flex flex-col gap-5">
+        <div className="flex flex-col gap-1.5">
+          <Label>Grid size</Label>
+          <ButtonGroup className="w-full">
+            {boxSizes.map((size) => (
+              <Button
+                key={size}
+                type="button"
+                variant={style.boxSize === size ? 'default' : 'outline'}
+                className="flex-1"
+                onClick={() => setStyle({ boxSize: size })}
+              >
+                {size}
+              </Button>
+            ))}
+          </ButtonGroup>
         </div>
-      </label>
 
-      <label className="flex flex-col gap-1.5 text-sm">
-        <span className="text-gray-600">Stroke width: {style.strokeWidth}</span>
-        <input
-          type="range"
-          min={0.5}
-          max={4}
-          step={0.25}
-          value={style.strokeWidth}
-          onChange={(e) => setStyle({ strokeWidth: Number(e.target.value) })}
-        />
-      </label>
-
-      <label className="flex flex-col gap-1.5 text-sm">
-        <span className="text-gray-600">Padding: {style.padding}px</span>
-        <input
-          type="range"
-          min={0}
-          max={Math.floor(style.boxSize / 2) - 1}
-          step={1}
-          value={style.padding}
-          onChange={(e) => setStyle({ padding: Number(e.target.value) })}
-        />
-      </label>
-
-      <label className="flex flex-col gap-1.5 text-sm">
-        <span className="text-gray-600">Color</span>
-        <div className="flex items-center gap-2">
-          <input
-            type="color"
-            value={style.color}
-            onChange={(e) => setStyle({ color: e.target.value })}
-            className="h-8 w-8 cursor-pointer rounded border border-gray-200"
-          />
-          <input
-            type="text"
-            value={style.color}
-            onChange={(e) => setStyle({ color: e.target.value })}
-            className="flex-1 rounded-md border border-gray-200 px-2 py-1 text-xs"
+        <div className="flex flex-col gap-1.5">
+          <Label>Stroke width: {style.strokeWidth}</Label>
+          <Slider
+            min={0.5}
+            max={4}
+            step={0.25}
+            value={[style.strokeWidth]}
+            onValueChange={(value) => setStyle({ strokeWidth: value[0] })}
           />
         </div>
-      </label>
 
-      <div className="flex flex-col gap-1.5 text-sm">
-        <span className="text-gray-600">Background badge</span>
-        <div className="flex gap-1.5">
-          {backgrounds.map((bg) => (
-            <button
-              key={bg.value}
-              onClick={() => setStyle({ background: bg.value })}
-              className={`flex-1 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
-                style.background === bg.value
-                  ? 'border-gray-900 bg-gray-900 text-white'
-                  : 'border-gray-200 text-gray-600 hover:border-gray-400'
-              }`}
-            >
-              {bg.label}
-            </button>
-          ))}
+        <div className="flex flex-col gap-1.5">
+          <Label>Padding: {style.padding}px</Label>
+          <Slider
+            min={0}
+            max={Math.floor(style.boxSize / 2) - 1}
+            step={1}
+            value={[style.padding]}
+            onValueChange={(value) => setStyle({ padding: value[0] })}
+          />
         </div>
-      </div>
 
-      {style.background !== 'none' && (
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="text-gray-600">Background color</span>
+        <div className="flex flex-col gap-1.5">
+          <Label>Color</Label>
           <div className="flex items-center gap-2">
-            <input
+            <Input
               type="color"
-              value={style.backgroundColor}
-              onChange={(e) => setStyle({ backgroundColor: e.target.value })}
-              className="h-8 w-8 cursor-pointer rounded border border-gray-200"
+              value={style.color}
+              onChange={(e) => setStyle({ color: e.target.value })}
+              className="h-8 w-8 shrink-0 cursor-pointer p-1"
             />
-            <input
+            <Input
               type="text"
-              value={style.backgroundColor}
-              onChange={(e) => setStyle({ backgroundColor: e.target.value })}
-              className="flex-1 rounded-md border border-gray-200 px-2 py-1 text-xs"
+              value={style.color}
+              onChange={(e) => setStyle({ color: e.target.value })}
+              className="flex-1"
             />
           </div>
-        </label>
-      )}
+        </div>
 
-      {style.background === 'square' && (
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="text-gray-600">Corner radius: {style.cornerRadius}px</span>
-          <input
-            type="range"
-            min={0}
-            max={Math.floor(style.boxSize / 2)}
-            step={1}
-            value={style.cornerRadius}
-            onChange={(e) => setStyle({ cornerRadius: Number(e.target.value) })}
-          />
-        </label>
-      )}
-    </div>
+        <Separator />
+
+        <div className="flex flex-col gap-1.5">
+          <Label>Background badge</Label>
+          <ToggleGroup
+            variant="outline"
+            className="w-full"
+            value={[style.background]}
+            onValueChange={(value) => {
+              if (value[0]) setStyle({ background: value[0] as BackgroundShape })
+            }}
+          >
+            {backgrounds.map((bg) => (
+              <ToggleGroupItem
+                key={bg.value}
+                value={bg.value}
+                className="h-auto flex-1 py-1.5 text-center whitespace-normal"
+              >
+                {bg.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+
+        {style.background !== 'none' && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Background color</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                type="color"
+                value={style.backgroundColor}
+                onChange={(e) => setStyle({ backgroundColor: e.target.value })}
+                className="h-8 w-8 shrink-0 cursor-pointer p-1"
+              />
+              <Input
+                type="text"
+                value={style.backgroundColor}
+                onChange={(e) => setStyle({ backgroundColor: e.target.value })}
+                className="flex-1"
+              />
+            </div>
+          </div>
+        )}
+
+        {style.background === 'square' && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Corner radius: {style.cornerRadius}px</Label>
+            <Slider
+              min={0}
+              max={Math.floor(style.boxSize / 2)}
+              step={1}
+              value={[style.cornerRadius]}
+              onValueChange={(value) => setStyle({ cornerRadius: value[0] })}
+            />
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }

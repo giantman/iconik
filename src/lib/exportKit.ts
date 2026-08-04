@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BrandStyle, CustomIcon, IconRef } from '../types'
+import type { BrandStyle, CustomIcon } from '../types'
 import { buildIconSVG } from './renderIcon'
 
 function toFileName(label: string): string {
@@ -11,20 +11,15 @@ function toFileName(label: string): string {
     .concat('.svg')
 }
 
-export function refLabel(ref: IconRef, customIcons: CustomIcon[]): string {
-  if (ref.source === 'library') return ref.name
-  return customIcons.find((c) => c.id === ref.id)?.name ?? 'custom-icon'
+export function downloadSingleIcon(icon: CustomIcon, style: BrandStyle) {
+  const svg = buildIconSVG(icon, style)
+  triggerDownload(toFileName(icon.name), svg, 'image/svg+xml')
 }
 
-export function downloadSingleIcon(ref: IconRef, style: BrandStyle, customIcons: CustomIcon[]) {
-  const svg = buildIconSVG(ref, style, customIcons)
-  triggerDownload(toFileName(refLabel(ref, customIcons)), svg, 'image/svg+xml')
-}
-
-export async function downloadIconKit(refs: IconRef[], style: BrandStyle, customIcons: CustomIcon[]) {
+export async function downloadIconKit(icons: CustomIcon[], style: BrandStyle) {
   const zip = new JSZip()
-  for (const ref of refs) {
-    zip.file(toFileName(refLabel(ref, customIcons)), buildIconSVG(ref, style, customIcons))
+  for (const icon of icons) {
+    zip.file(toFileName(icon.name), buildIconSVG(icon, style))
   }
   const blob = await zip.generateAsync({ type: 'blob' })
   triggerDownload('icon-kit.zip', blob)

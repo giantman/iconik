@@ -1,50 +1,117 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { DEFAULT_BRAND_STYLE, refsEqual, type BrandStyle, type CustomIcon, type IconRef, type Shape } from '../types'
+import { DEFAULT_BRAND_STYLE, type BrandStyle, type Library, type Shape } from '../types'
 
 interface BrandStore {
-  style: BrandStyle
-  selected: IconRef[]
-  customIcons: CustomIcon[]
+  libraries: Library[]
+  activeLibraryId: string | null
+  createLibrary: (name: string) => void
+  deleteLibrary: (id: string) => void
+  switchLibrary: (id: string) => void
   setStyle: (patch: Partial<BrandStyle>) => void
   resetStyle: () => void
-  toggleIcon: (ref: IconRef) => void
-  removeIcon: (ref: IconRef) => void
+  toggleIcon: (id: string) => void
+  removeIcon: (id: string) => void
   clearSelected: () => void
   addCustomIcon: (name: string, shapes: Shape[], sharpCorners: boolean) => void
   removeCustomIcon: (id: string) => void
 }
 
+function updateActive(
+  libraries: Library[],
+  activeLibraryId: string | null,
+  patch: (lib: Library) => Partial<Library>,
+): Library[] {
+  return libraries.map((lib) => (lib.id === activeLibraryId ? { ...lib, ...patch(lib) } : lib))
+}
+
 export const useBrandStore = create<BrandStore>()(
   persist(
     (set) => ({
-      style: DEFAULT_BRAND_STYLE,
-      selected: [],
-      customIcons: [],
-      setStyle: (patch) => set((s) => ({ style: { ...s.style, ...patch } })),
-      resetStyle: () => set({ style: DEFAULT_BRAND_STYLE }),
-      toggleIcon: (ref) =>
-        set((s) =>
-          s.selected.some((r) => refsEqual(r, ref))
-            ? { selected: s.selected.filter((r) => !refsEqual(r, ref)) }
-            : { selected: [...s.selected, ref] },
-        ),
-      removeIcon: (ref) => set((s) => ({ selected: s.selected.filter((r) => !refsEqual(r, ref)) })),
-      clearSelected: () => set({ selected: [] }),
+      libraries: [],
+      activeLibraryId: null,
+
+      createLibrary: (name) =>
+        set((s) => {
+          const id = crypto.randomUUID()
+          const library: Library = {
+            id,
+            name,
+            style: DEFAULT_BRAND_STYLE,
+            selected: [],
+            customIcons: [],
+          }
+          return { libraries: [...s.libraries, library], activeLibraryId: id }
+        }),
+
+      deleteLibrary: (id) =>
+        set((s) => {
+          const libraries = s.libraries.filter((l) => l.id !== id)
+          const activeLibraryId =
+            s.activeLibraryId === id ? (libraries[0]?.id ?? null) : s.activeLibraryId
+          return { libraries, activeLibraryId }
+        }),
+
+      switchLibrary: (id) => set({ activeLibraryId: id }),
+
+      setStyle: (patch) =>
+        set((s) => ({
+          libraries: updateActive(s.libraries, s.activeLibraryId, (lib) => ({
+            style: { ...lib.style, ...patch },
+          })),
+        })),
+
+      resetStyle: () =>
+        set((s) => ({
+          libraries: updateActive(s.libraries, s.activeLibraryId, () => ({
+            style: DEFAULT_BRAND_STYLE,
+          })),
+        })),
+
+      toggleIcon: (id) =>
+        set((s) => ({
+          libraries: updateActive(s.libraries, s.activeLibraryId, (lib) => ({
+            selected: lib.selected.includes(id)
+              ? lib.selected.filter((i) => i !== id)
+              : [...lib.selected, id],
+          })),
+        })),
+
+      removeIcon: (id) =>
+        set((s) => ({
+          libraries: updateActive(s.libraries, s.activeLibraryId, (lib) => ({
+            selected: lib.selected.filter((i) => i !== id),
+          })),
+        })),
+
+      clearSelected: () =>
+        set((s) => ({
+          libraries: updateActive(s.libraries, s.activeLibraryId, () => ({ selected: [] })),
+        })),
+
       addCustomIcon: (name, shapes, sharpCorners) =>
         set((s) => {
           const id = crypto.randomUUID()
           return {
-            customIcons: [...s.customIcons, { id, name, shapes, sharpCorners }],
-            selected: [...s.selected, { source: 'custom', id }],
+            libraries: updateActive(s.libraries, s.activeLibraryId, (lib) => ({
+              customIcons: [...lib.customIcons, { id, name, shapes, sharpCorners }],
+              selected: [...lib.selected, id],
+            })),
           }
         }),
+
       removeCustomIcon: (id) =>
         set((s) => ({
-          customIcons: s.customIcons.filter((c) => c.id !== id),
-          selected: s.selected.filter((r) => !(r.source === 'custom' && r.id === id)),
+          libraries: updateActive(s.libraries, s.activeLibraryId, (lib) => ({
+            customIcons: lib.customIcons.filter((c) => c.id !== id),
+            selected: lib.selected.filter((i) => i !== id),
+          })),
         })),
     }),
-    { name: 'iconik-brand-kit' },
+    { name: 'iconik-libraries' },
   ),
 )
+
+export function useActiveLibrary(): Library | undefined {
+  return useBrandStore((s) => s.libraries.find((l) => l.id === s.activeLibraryId))
+}

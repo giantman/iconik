@@ -26,7 +26,7 @@ export const DEFAULT_BRAND_STYLE: BrandStyle = {
   cornerRadius: 8,
 }
 
-/** Primitive shapes are authored on the same 24x24 grid lucide icons use. */
+/** Primitive shapes are authored on a 24x24 grid. */
 export interface ShapeLine {
   kind: 'line'
   x1: number
@@ -58,12 +58,11 @@ export interface CustomIcon {
   sharpCorners: boolean
 }
 
-export type IconRef = { source: 'library'; name: string } | { source: 'custom'; id: string }
-
-export function refKey(ref: IconRef): string {
-  return ref.source === 'library' ? `library:${ref.name}` : `custom:${ref.id}`
-}
-
-export function refsEqual(a: IconRef, b: IconRef): boolean {
-  return refKey(a) === refKey(b)
+/** A named brand kit: its own style plus the icons drawn for it. */
+export interface Library {
+  id: string
+  name: string
+  style: BrandStyle
+  selected: string[]
+  customIcons: CustomIcon[]
 }
